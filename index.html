@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Upstream 溯源｜朗讀 elevenlabs.io</title>
+<meta name="description" content="Upstream（溯源）是一部 42 章的英文短篇小說閱讀器，全文用上 5,375 個英文單字卡的單字。可以切換英文、中英對照、中文三種讀法，游標停在單字上會顯示音標、詞性與中文意思，每章末有該章的單字表。頁面底部有固定的朗讀播放器，可設定播完停止、接著播下一章或重複本章。A bilingual graded reader with hover glosses, chapter navigation and a per-chapter vocabulary list and a docked narration player.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=Noto+Serif+TC:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a quiet reading column beside a chapter rail; the river runs
+   two colours (clear and tainted), so the page has two inks: teal for the
+   interface, ore-red for the words each chapter teaches. */
+:root {
+  --paper: #f3f5f1;
+  --surface: #ffffff;
+  --ink: #1c2726;
+  --muted: #5d6b69;
+  --rule: #d5dcd7;
+  --river: #0e6a62;      /* interface accent: the clear branch */
+  --ore: #9c4322;        /* a chapter's own words: the tainted branch */
+  --ore-wash: rgba(156, 67, 34, 0.10);
+  --river-wash: rgba(14, 106, 98, 0.10);
+  --font-en: "Literata", Georgia, "Times New Roman", serif;
+  --font-zh: "Noto Serif TC", "PMingLiU", "Songti TC", serif;
+  --font-ui: "IBM Plex Sans", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --rail: 264px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #121a19; --ink: #e3ebe8; --muted: #93a3a0; --rule: #2a3836;
+    --river: #58c4b6; --ore: #e59a6f; --ore-wash: rgba(229, 154, 111, 0.14); --river-wash: rgba(88, 196, 182, 0.14);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #121a19; --ink: #e3ebe8; --muted: #93a3a0; --rule: #2a3836;
+  --river: #58c4b6; --ore: #e59a6f; --ore-wash: rgba(229, 154, 111, 0.14); --river-wash: rgba(88, 196, 182, 0.14);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { display: grid; grid-template-rows: minmax(0, 1fr) auto; margin: 0; background: var(--paper); color: var(--ink); font-family: var(--font-ui); font-size: 15px; }
+button, select, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--river); outline-offset: 2px; }
+
+.app { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); min-height: 0; }
+.rail { border-right: 1px solid var(--rule); overflow-y: auto; padding: 20px 0 32px; }
+.brand { padding: 0 20px 16px; }
+.brand h1 { margin: 0; font-family: var(--font-en); font-weight: 600; font-size: 24px; letter-spacing: 0.01em; }
+.brand p { margin: 2px 0 0; color: var(--muted); font-family: var(--font-zh); font-size: 14px; }
+.part { margin: 14px 20px 4px; color: var(--muted); font-size: 12px; letter-spacing: 0.06em; }
+.toc { list-style: none; margin: 0; padding: 0; }
+.toc button {
+  display: grid; grid-template-columns: 26px 1fr; gap: 6px; width: 100%; text-align: left;
+  padding: 6px 20px; border: 0; background: none; cursor: pointer; line-height: 1.35;
+  border-left: 3px solid transparent;
+}
+.toc button:hover { background: var(--river-wash); }
+.toc button[aria-current="true"] { border-left-color: var(--river); background: var(--river-wash); font-weight: 600; }
+.toc .num { color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 400; }
+.toc .zh { display: block; color: var(--muted); font-family: var(--font-zh); font-size: 13px; font-weight: 400; }
+
+.main { overflow-y: auto; display: flex; flex-direction: column; }
+.bar {
+  position: sticky; top: 0; z-index: 5; background: var(--paper); border-bottom: 1px solid var(--rule);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 10px clamp(16px, 4vw, 40px);
+}
+.bar .pick { display: none; }
+.seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; background: none; padding: 6px 13px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--rule); }
+.seg button[aria-pressed="true"] { background: var(--river); color: var(--paper); }
+.label { color: var(--muted); font-size: 13px; margin-right: 6px; }
+.group { display: inline-flex; align-items: center; }
+.step { margin-left: auto; display: inline-flex; gap: 6px; }
+.step button, .bar select { border: 1px solid var(--rule); border-radius: 8px; background: none; padding: 6px 11px; cursor: pointer; }
+.step button:disabled { opacity: 0.4; cursor: default; }
+
+.page { width: 100%; max-width: 720px; margin: 0 auto; padding: 36px clamp(16px, 4vw, 40px) 80px; }
+.page.pair { max-width: 1180px; }
+.kicker { color: var(--muted); font-size: 13px; letter-spacing: 0.06em; }
+.page h2 { margin: 6px 0 2px; font-family: var(--font-en); font-weight: 600; font-size: clamp(28px, 4vw, 38px); line-height: 1.15; text-wrap: balance; }
+.listen { display: flex; align-items: center; min-height: 44px; margin: 0 0 26px; color: var(--muted); font-size: 14px; }
+.listen button {
+  display: inline-flex; align-items: center; gap: 9px; min-height: 44px; padding: 8px 18px 8px 14px; cursor: pointer;
+  border: 1px solid var(--river); border-radius: 22px; background: none; color: var(--river); font-weight: 600;
+}
+.listen button:hover { background: var(--river-wash); }
+svg.i { width: 18px; height: 18px; fill: currentColor; flex: none; }
+
+/* Narration dock: one player for the whole book, outside the chapter page,
+   so it keeps playing while the reader browses. */
+.dock {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "ctl now opts" "ctl seek opts";
+  align-items: center; gap: 0 24px; padding: 10px clamp(16px, 2.5vw, 28px); border-top: 1px solid var(--rule); background: var(--paper);
+}
+.dock .ctl { grid-area: ctl; display: flex; align-items: center; gap: 4px; }
+.dock .ctl button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+.dock .ctl button:hover:not(:disabled) { background: var(--river-wash); }
+.dock .ctl #dPlay { background: var(--river); color: var(--paper); }
+.dock .ctl #dPlay:hover:not(:disabled) { background: color-mix(in srgb, var(--river) 85%, var(--ink)); }
+.dock button:disabled { opacity: 0.4; cursor: default; }
+.dock .now { grid-area: now; display: flex; align-items: baseline; gap: 12px; }
+.dock .now button { min-width: 0; padding: 2px 0; border: 0; background: none; cursor: pointer; text-align: left; font-family: var(--font-en); font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock .now button:hover { color: var(--river); }
+.dock .now span { flex: none; color: var(--muted); font-size: 13px; }
+.dock .seek { grid-area: seek; display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.dock .seek input { flex: 1; min-width: 0; height: 24px; margin: 0; accent-color: var(--river); cursor: pointer; }
+.dock .opts { grid-area: opts; display: flex; align-items: center; gap: 16px; }
+.dock .opts .m { display: none; }
+.dock .opts select { height: 36px; padding: 0 8px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); cursor: pointer; }
+.page .h2zh { margin: 0 0 6px; font-family: var(--font-zh); font-size: 19px; color: var(--muted); }
+.meta { color: var(--muted); font-size: 13px; padding-bottom: 20px; border-bottom: 1px solid var(--rule); margin-bottom: 26px; }
+
+.row { margin: 0 0 1.15em; }
+.en { font-family: var(--font-en); font-size: 19px; line-height: 1.72; margin: 0; }
+.zh { font-family: var(--font-zh); font-size: 17px; line-height: 1.95; margin: 0; }
+.page.pair .row { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 36px; align-items: start; margin-bottom: 1.5em; }
+.page.pair .zh { color: var(--muted); font-size: 16px; }
+.page.en-only .zh, .page.zh-only .en { display: none; }
+
+.w { cursor: help; border-radius: 3px; text-decoration: none; }
+.w:hover, .w.on { background: var(--river-wash); }
+.marks-own .w.own, .marks-all .w.own { border-bottom: 1px solid color-mix(in srgb, var(--ore) 65%, transparent); }
+.marks-own .w.own:hover, .marks-all .w.own:hover, .w.own.on { background: var(--ore-wash); }
+.marks-all .w:not(.own) { border-bottom: 1px dotted var(--muted); }
+
+.tip {
+  position: fixed; z-index: 20; max-width: min(340px, calc(100vw - 24px)); padding: 10px 13px;
+  background: var(--ink); color: var(--paper); border-radius: 8px; font-size: 14px; line-height: 1.5;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.22); pointer-events: none;
+}
+.tip[hidden] { display: none; }
+.tip .entry + .entry { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(128, 128, 128, 0.4); }
+.tip .head { font-family: var(--font-en); font-size: 17px; font-weight: 600; }
+.tip .ipa { font-family: var(--font-ui); font-weight: 400; font-size: 13px; opacity: 0.75; margin-left: 8px; }
+.tip .pos { opacity: 0.75; margin-right: 6px; }
+
+.vocab { margin-top: 44px; border-top: 1px solid var(--rule); padding-top: 16px; }
+.vocab summary { cursor: pointer; font-weight: 600; }
+.vocab ul { list-style: none; margin: 16px 0 0; padding: 0; columns: 2 280px; column-gap: 32px; }
+.vocab li { break-inside: avoid; padding: 5px 0; border-bottom: 1px solid var(--rule); font-size: 14px; line-height: 1.5; }
+.vocab b { font-family: var(--font-en); font-size: 16px; color: var(--ore); }
+.vocab .ipa { color: var(--muted); font-size: 12.5px; margin-left: 6px; }
+.vocab .pos { color: var(--muted); margin-right: 4px; }
+.next { margin-top: 40px; display: flex; justify-content: space-between; gap: 12px; }
+.next button { border: 1px solid var(--rule); border-radius: 8px; background: none; padding: 10px 16px; cursor: pointer; text-align: left; max-width: 48%; }
+.next button:hover { border-color: var(--river); }
+.next small { display: block; color: var(--muted); }
+.note { color: var(--muted); padding: 40px; }
+
+@media (max-width: 860px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .rail { display: none; }
+  .bar .pick { display: inline-flex; flex: 1 1 100%; }
+  .bar .pick select { width: 100%; }
+  .page.pair .row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .en { font-size: 18px; }
+  .dock { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "ctl now" "seek seek" "opts opts"; gap: 4px 12px; padding-block: 8px; }
+  .dock .now { flex-direction: column; gap: 0; }
+  .dock .now button { max-width: 100%; }
+  .dock .opts { justify-content: space-between; gap: 10px; }
+  .dock .opts .label { display: none; }
+  .dock .opts .m { display: inline; }
+  .dock .opts .seg button { min-height: 40px; }
+  .dock .opts select { height: 42px; }
+}
+@media (max-width: 400px) { .dock .opts .seg button { padding-inline: 7px; font-size: 14px; } }
+@media (prefers-reduced-motion: no-preference) {
+  .toc button, .seg button, .w { transition: background-color 0.12s; }
+}
+.credit { width: 100%; max-width: 720px; margin: auto auto 0; padding: 0 clamp(16px, 4vw, 40px) 28px; color: var(--muted); font-size: 13px; line-height: 1.7; }
+.credit a { color: inherit; }
+</style>
+</head>
+<body>
+<div class="app marks-own" id="app">
+  <nav class="rail" aria-label="章節">
+    <div class="brand"><h1>Upstream</h1><p>溯源　42 章・5,375 個單字</p></div>
+    <div id="toc"></div>
+  </nav>
+  <div class="main" id="main">
+    <div class="bar">
+      <div class="pick"><select id="pick" aria-label="選擇章節"></select></div>
+      <div class="group"><span class="label">讀法</span>
+        <div class="seg" id="mode" role="group" aria-label="讀法">
+          <button type="button" data-v="en">English</button><button type="button" data-v="pair">對照</button><button type="button" data-v="zh">中文</button>
+        </div>
+      </div>
+      <div class="group" id="marksGroup"><span class="label">標出單字</span>
+        <div class="seg" id="marks" role="group" aria-label="標出單字">
+          <button type="button" data-v="own">本章</button><button type="button" data-v="all">全部</button><button type="button" data-v="none">不標</button>
+        </div>
+      </div>
+      <div class="step">
+        <button type="button" id="prev" aria-label="上一章">←</button>
+        <button type="button" id="nextBtn" aria-label="下一章">→</button>
+      </div>
+    </div>
+    <article class="page" id="page"><p class="note">載入中…</p></article>
+    <footer class="credit">朗讀由 <a href="https://elevenlabs.io">elevenlabs.io</a> 生成，僅供非商業使用。單字表整理自 <a href="https://github.com/RealKai42/qwerty-learner">qwerty-learner</a>（TOEIC）與 <a href="https://github.com/mahavivo/english-wordlists">english-wordlists</a>（TOEFL）。<a href="https://github.com/weiwei84530/upstream">原始檔</a></footer>
+  </div>
+</div>
+<section class="dock" id="dock" aria-label="朗讀播放器">
+  <div class="ctl">
+    <button type="button" id="dPrev" aria-label="播放上一章"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2.5v14H6zM19 5v14L9.5 12z"/></svg></button>
+    <button type="button" id="dPlay" aria-label="播放" disabled></button>
+    <button type="button" id="dNext" aria-label="播放下一章"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 5H18v14h-2.5zM5 5v14l9.5-7z"/></svg></button>
+  </div>
+  <div class="now"><button type="button" id="dTitle" title="回到這一章"></button><span id="dStatus" role="status"></span></div>
+  <div class="seek"><span id="dTime">0:00</span><input type="range" id="dSeek" min="0" max="0" step="1" value="0" aria-label="播放進度"><span id="dLen">0:00</span></div>
+  <div class="opts">
+    <div class="group"><span class="label">播完後</span>
+      <div class="seg" id="after" role="group" aria-label="播完這一章之後">
+        <button type="button" data-v="stop"><span class="m">播完</span>停止</button><button type="button" data-v="next">播下一章</button><button type="button" data-v="repeat">重複本章</button>
+      </div>
+    </div>
+    <select id="dRate" aria-label="語速"></select>
+  </div>
+</section>
+<div class="tip" id="tip" role="tooltip" hidden></div>
+
+<script>
+const PARTS = [
+  { n: 1, en: 'The House', zh: '第一部　這個家' },
+  { n: 2, en: 'The Poison', zh: '第二部　毒' },
+  { n: 3, en: 'Upstream', zh: '第三部　溯流而上' },
+  { n: 4, en: 'The Reckoning', zh: '第四部　清算' },
+  { n: 5, en: 'Renewal', zh: '第五部　新生' },
+];
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const store = {
+  get(k, d) { try { return localStorage.getItem('upstream-' + k) || d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('upstream-' + k, v); } catch {} },
+};
+
+let chapters = [], gloss = [];
+const state = { n: 1, mode: store.get('mode', 'en'), marks: store.get('marks', 'own') };
+
+function chapterFromHash() {
+  const m = /^#ch-(\d+)$/.exec(location.hash);
+  const n = m ? Number(m[1]) : Number(store.get('chapter', '1'));
+  return Math.min(Math.max(n || 1, 1), chapters.length || 42);
+}
+
+function buildNav() {
+  const toc = $('toc'), pick = $('pick');
+  for (const part of PARTS) {
+    toc.append(el('div', 'part', part.zh));
+    const ul = el('ul', 'toc');
+    const og = document.createElement('optgroup'); og.label = part.zh;
+    for (const c of chapters.filter((c) => c.part === part.n)) {
+      const b = el('button'); b.type = 'button'; b.dataset.n = c.n;
+      b.append(el('span', 'num', String(c.n)));
+      const t = el('span', null, c.title); t.append(el('span', 'zh', c.titleZh)); b.append(t);
+      const li = el('li'); li.append(b); ul.append(li);
+      const o = el('option', null, `${c.n}　${c.title}　${c.titleZh}`); o.value = c.n; og.append(o);
+    }
+    toc.append(ul); pick.append(og);
+  }
+  toc.addEventListener('click', (e) => { const b = e.target.closest('button[data-n]'); if (b) go(Number(b.dataset.n)); });
+  pick.addEventListener('change', () => go(Number(pick.value)));
+}
+
+function glossEntry(i) {
+  const [word, ipa, pos, zh] = gloss[i];
+  const d = el('div', 'entry');
+  const h = el('div', 'head', word); if (ipa) h.append(el('span', 'ipa', '/' + ipa + '/'));
+  const b = el('div'); b.append(el('span', 'pos', pos), document.createTextNode(zh));
+  d.append(h, b); return d;
+}
+
+// One audio element for the whole book. `track` is the chapter it holds: before
+// anything has been played it follows the page, afterwards it stays put.
+const ICON = { play: 'M7 4.5v15l12.5-7.5z', pause: 'M6.5 5H10v14H6.5zM14 5h3.5v14H14z' };
+const audio = new Audio(); audio.preload = 'metadata';
+const nar = { track: 0, started: false, seeking: false, failed: false, after: store.get('after', store.get('loop', '0') === '1' ? 'repeat' : 'stop') };
+
+function icon(name) {
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
+  svg.setAttribute('class', 'i'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
+  p.setAttribute('d', ICON[name]); svg.append(p); return svg;
+}
+const clock = (t) => { const s = Math.floor(t || 0); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+// Nearest recorded chapter before (-1) or after (1) the current track.
+function neighbour(d) {
+  for (let n = nar.track + d; n >= 1 && n <= chapters.length; n += d) if (chapters[n - 1].audio) return n;
+  return 0;
+}
+function load(n) {
+  nar.track = n; nar.failed = false; nar.seeking = false;
+  const c = chapters[n - 1];
+  if (c.audio) audio.src = c.audio; else { audio.removeAttribute('src'); audio.load(); }
+  setRate(); paintTime(); paint();
+}
+function setRate() { audio.defaultPlaybackRate = audio.playbackRate = Number($('dRate').value); }
+function play(n) {
+  if (n !== nar.track || nar.failed) load(n);
+  if (!chapters[n - 1].audio) return;
+  nar.started = true;
+  audio.play().catch((e) => { if (e.name !== 'AbortError') paint(); });
+}
+function toggle(n) { if (n === nar.track && !audio.paused) audio.pause(); else play(n); }
+// Moving to another track turns the page too, but only for a reader who was
+// on the chapter being played.
+function skip(d) {
+  const n = neighbour(d); if (!n) return;
+  const follow = state.n === nar.track;
+  play(n); if (follow) go(n);
+}
+function paint() {
+  const c = chapters[nar.track - 1]; if (!c) return;
+  const on = !audio.paused;
+  $('dPlay').replaceChildren(icon(on ? 'pause' : 'play'));
+  $('dPlay').setAttribute('aria-label', on ? '暫停' : '播放');
+  $('dPlay').disabled = $('dSeek').disabled = !c.audio;
+  $('dPrev').disabled = !neighbour(-1); $('dNext').disabled = !neighbour(1);
+  $('dTitle').textContent = `${c.n}　${c.title}`;
+  $('dStatus').textContent = !c.audio ? '還沒有朗讀音檔' : nar.failed ? '音檔載入失敗，請再按一次播放' : on ? '播放中'
+    : audio.ended ? (nar.after === 'next' && !neighbour(1) ? '已播完，後面還沒有朗讀音檔' : '已播完') : audio.currentTime > 0 ? '已暫停' : '';
+  for (const b of $('after').children) b.setAttribute('aria-pressed', String(b.dataset.v === nar.after));
+  audio.loop = nar.after === 'repeat';
+  const btn = $('listen');
+  if (btn) {
+    const here = state.n === nar.track;
+    btn.replaceChildren(icon(here && on ? 'pause' : 'play'), here && on ? '暫停' : here && audio.currentTime > 0 && !audio.ended ? '繼續播放' : '播放這一章');
+  }
+  if ('mediaSession' in navigator && nar.started) {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: `${c.n}. ${c.title}`, artist: 'Upstream' });
+  }
+}
+function paintTime() {
+  const len = Number.isFinite(audio.duration) ? audio.duration : 0;
+  $('dLen').textContent = clock(len); $('dSeek').max = Math.floor(len);
+  if (!nar.seeking) { $('dSeek').value = audio.currentTime; $('dTime').textContent = clock(audio.currentTime); }
+  $('dSeek').setAttribute('aria-valuetext', `${$('dTime').textContent} / ${clock(len)}`);
+}
+function buildDock() {
+  for (const r of ['0.8', '0.9', '1', '1.1', '1.25']) { const o = el('option', null, r + '×'); o.value = r; $('dRate').append(o); }
+  $('dRate').value = store.get('rate', '1');
+  $('dRate').addEventListener('change', () => { store.set('rate', $('dRate').value); setRate(); });
+  $('dPlay').addEventListener('click', () => toggle(nar.track));
+  $('dPrev').addEventListener('click', () => skip(-1));
+  $('dNext').addEventListener('click', () => skip(1));
+  $('dTitle').addEventListener('click', () => go(nar.track));
+  $('after').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; nar.after = b.dataset.v; store.set('after', nar.after); paint(); });
+  $('dSeek').addEventListener('input', () => { nar.seeking = true; $('dTime').textContent = clock($('dSeek').value); });
+  $('dSeek').addEventListener('change', () => { audio.currentTime = Number($('dSeek').value); nar.seeking = false; paintTime(); });
+  for (const ev of ['play', 'pause', 'seeked']) audio.addEventListener(ev, paint);
+  for (const ev of ['timeupdate', 'durationchange']) audio.addEventListener(ev, paintTime);
+  audio.addEventListener('error', () => { if (audio.getAttribute('src')) { nar.failed = true; paint(); } });
+  audio.addEventListener('ended', () => { if (nar.after === 'next' && neighbour(1)) skip(1); else paint(); });
+  if ('mediaSession' in navigator) {
+    for (const [k, f] of [['previoustrack', () => skip(-1)], ['nexttrack', () => skip(1)]]) { try { navigator.mediaSession.setActionHandler(k, f); } catch {} }
+  }
+}
+// Chapter page: just the button that plays this chapter in the dock.
+function listen(c) {
+  const box = el('div', 'listen');
+  if (!c.audio) { box.textContent = '這一章還沒有朗讀音檔'; return box; }
+  const b = el('button'); b.type = 'button'; b.id = 'listen'; b.addEventListener('click', () => toggle(c.n));
+  box.append(b); return box;
+}
+
+function render() {
+  const c = chapters[state.n - 1], page = $('page');
+  page.className = 'page ' + (state.mode === 'pair' ? 'pair' : state.mode === 'zh' ? 'zh-only' : 'en-only');
+  page.replaceChildren();
+  const part = PARTS[c.part - 1];
+  page.append(el('div', 'kicker', `${part.zh}　·　Chapter ${c.n} / ${chapters.length}`));
+  page.append(el('h2', null, c.title), el('p', 'h2zh', c.titleZh));
+  const tokens = c.en.reduce((a, p) => a + p.map((s) => typeof s === 'string' ? s : s[0]).join('').split(/\s+/).filter(Boolean).length, 0);
+  page.append(el('div', 'meta', `本章單字 ${c.words.length} 個　·　英文約 ${tokens} 字`));
+
+  page.append(listen(c));
+
+  c.en.forEach((segs, i) => {
+    const row = el('div', 'row');
+    const p = el('p', 'en'); p.lang = 'en';
+    for (const s of segs) {
+      if (typeof s === 'string') { p.append(s); continue; }
+      const w = el('span', s[2] ? 'w own' : 'w', s[0]); w.dataset.g = s[1].join(','); w.tabIndex = 0; p.append(w);
+    }
+    row.append(p, el('p', 'zh', c.zh[i] || ''));
+    page.append(row);
+  });
+
+  const det = el('details', 'vocab');
+  det.append(el('summary', null, `本章單字表（${c.words.length} 個）`));
+  const ul = el('ul');
+  for (const i of c.words) {
+    const [word, ipa, pos, zh] = gloss[i];
+    const li = el('li'); li.append(el('b', null, word)); if (ipa) li.append(el('span', 'ipa', '/' + ipa + '/'));
+    const d = el('div'); d.append(el('span', 'pos', pos), document.createTextNode(zh)); li.append(d); ul.append(li);
+  }
+  det.append(ul); page.append(det);
+
+  const nav = el('div', 'next');
+  for (const [d, label] of [[-1, '上一章'], [1, '下一章']]) {
+    const t = chapters[state.n - 1 + d];
+    const b = el('button'); b.type = 'button';
+    if (t) { b.append(el('small', null, label), document.createTextNode(`${t.n}　${t.title}`)); b.addEventListener('click', () => go(t.n)); }
+    else if (d === 1) { b.append(el('small', null, '全書完，回到開頭'), document.createTextNode(`1　${chapters[0].title}`)); b.addEventListener('click', () => go(1)); }
+    else b.style.visibility = 'hidden';
+    nav.append(b);
+  }
+  page.append(nav);
+
+  document.querySelectorAll('#toc button').forEach((b) => b.setAttribute('aria-current', String(Number(b.dataset.n) === state.n)));
+  document.querySelector('#toc button[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+  $('pick').value = state.n;
+  $('prev').disabled = state.n === 1; $('nextBtn').disabled = state.n === chapters.length;
+  for (const b of $('mode').children) b.setAttribute('aria-pressed', String(b.dataset.v === state.mode));
+  for (const b of $('marks').children) b.setAttribute('aria-pressed', String(b.dataset.v === state.marks));
+  $('app').className = 'app marks-' + state.marks;
+  $('marksGroup').style.display = state.mode === 'zh' ? 'none' : '';
+  hideTip();
+  if (!nar.started && nar.track !== state.n) load(state.n); else paint();
+}
+
+function go(n) {
+  state.n = Math.min(Math.max(n, 1), chapters.length);
+  store.set('chapter', String(state.n));
+  if (location.hash !== '#ch-' + state.n) history.replaceState(null, '', '#ch-' + state.n);
+  render(); $('main').scrollTop = 0;
+}
+
+// Gloss tooltip: hover or keyboard focus shows it; a tap pins it on touch screens.
+const tip = $('tip'); let pinned = null;
+function showTip(w) {
+  tip.replaceChildren(...w.dataset.g.split(',').map((i) => glossEntry(Number(i))));
+  tip.hidden = false;
+  const r = w.getBoundingClientRect(), t = tip.getBoundingClientRect();
+  let x = Math.min(Math.max(r.left + r.width / 2 - t.width / 2, 12), innerWidth - t.width - 12);
+  let y = r.bottom + 8; if (y + t.height > innerHeight - 8) y = r.top - t.height - 8;
+  tip.style.left = x + 'px'; tip.style.top = Math.max(y, 8) + 'px';
+}
+function hideTip() { tip.hidden = true; pinned?.classList.remove('on'); pinned = null; }
+const page = $('page');
+page.addEventListener('mouseover', (e) => { const w = e.target.closest('.w'); if (w && !pinned) showTip(w); });
+page.addEventListener('mouseout', (e) => { if (e.target.closest('.w') && !pinned) tip.hidden = true; });
+page.addEventListener('focusin', (e) => { const w = e.target.closest('.w'); if (w && !pinned) showTip(w); });
+page.addEventListener('focusout', () => { if (!pinned) tip.hidden = true; });
+document.addEventListener('click', (e) => {
+  const w = e.target.closest?.('.w');
+  if (!w || w === pinned) { hideTip(); return; }
+  hideTip(); pinned = w; w.classList.add('on'); showTip(w);
+});
+$('main').addEventListener('scroll', hideTip, { passive: true });
+
+$('mode').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; state.mode = b.dataset.v; store.set('mode', state.mode); render(); });
+$('marks').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; state.marks = b.dataset.v; store.set('marks', state.marks); render(); });
+$('prev').addEventListener('click', () => go(state.n - 1));
+$('nextBtn').addEventListener('click', () => go(state.n + 1));
+addEventListener('hashchange', () => { const n = chapterFromHash(); if (n !== state.n) go(n); });
+addEventListener('keydown', (e) => {
+  if (e.target.closest('select, input') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'ArrowLeft') go(state.n - 1);
+  else if (e.key === 'ArrowRight') go(state.n + 1);
+  else if (e.key === 'Escape') hideTip();
+});
+
+Promise.all([fetch('chapters.json').then((r) => r.json()), fetch('gloss.json').then((r) => r.json())])
+  .then(([c, g]) => { chapters = c; gloss = g; buildNav(); buildDock(); go(chapterFromHash()); })
+  .catch(() => { $('page').replaceChildren(el('p', 'note', '內容載入失敗，請重新整理頁面再試一次。')); });
+</script>
+</body>
+</html>
