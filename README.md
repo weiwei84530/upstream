@@ -2,7 +2,7 @@
 
 42 章的英文短篇小說，用一個完整的故事涵蓋 5,375 個 TOEIC 與 TOEFL 單字，附繁體中文譯文與朗讀。
 
-**線上閱讀：<https://weiwei84530.github.io/upstream/>**
+**線上閱讀：<https://weiwei84530.github.io/story-upstream/>**
 
 - 英文、中英對照、中文三種讀法
 - 游標停在單字上，顯示音標、詞性與中文意思；每章末有單字表
